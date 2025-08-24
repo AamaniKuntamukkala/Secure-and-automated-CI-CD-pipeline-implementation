@@ -1,0 +1,178 @@
+# =============================================================================
+# DEPLOYMENT TEMPLATE
+# =============================================================================
+# This template defines the deployment process for each environment.
+# It includes policy checks, Terraform infrastructure deployment,
+# application deployment, and security scans.
+# =============================================================================
+
+parameters:
+  vmImageName: 'ubuntu-latest'     # VM image for the build agent
+  environment: 'dev'              # Target environment (dev, test, prod)
+  azureSubscription: ''           # Azure service connection name
+  resourceGroupName: ''           # Resource group name
+  location: 'eastus'              # Azure region
+  terraformVersion: '1.5.7'       # Terraform version to use
+
+jobs:
+- deployment: Deploy
+  displayName: 'Deploy to ${{ parameters.environment }}'
+  pool:
+    vmImage: ${{ parameters.vmImageName }}
+  environment: ${{ parameters.environment }}  # Environment with deployment approvals
+  strategy:
+    runOnce:
+      deploy:
+        steps:
+        # Download application artifacts
+        - task: DownloadBuildArtifacts@0
+          displayName: 'Download Build Artifacts'
+          inputs:
+            buildType: 'current'
+            downloadType: 'single'
+            artifactName: 'drop'
+            downloadPath: '$(System.ArtifactsDirectory)'
+            
+        # Download Terraform files
+        - task: DownloadBuildArtifacts@0
+          displayName: 'Download Terraform Files'
+          inputs:
+            buildType: 'current'
+            downloadType: 'single'
+            artifactName: 'terraform'
+            downloadPath: '$(System.ArtifactsDirectory)'
+            
+        # Pre-deployment policy check
+        # This ensures resources comply with organizational policies before deployment
+        - task: AzureCLI@2
+          displayName: 'Check Azure Policy Compliance'
+          inputs:
+            azureSubscription: ${{ parameters.azureSubscription }}
+            scriptType: 'bash'
+            scriptLocation: 'inlineScript'
+            inlineScript: |
+              # Check if resource group exists, create if it doesn't
+              if [ $(az group exists --name ${{ parameters.resourceGroupName }}) = false ]; then
+                echo "Creating resource group ${{ parameters.resourceGroupName }}"
+                az group create --name ${{ parameters.resourceGroupName }} --location ${{ parameters.location }}
+              fi
+              
+              # Run policy compliance scan to check against organizational policies
+              echo "Triggering policy compliance scan"
+              az policy state trigger-scan --resource-group ${{ parameters.resourceGroupName }}
+              
+              # Wait for scan to complete
+              echo "Waiting for scan to complete..."
+              sleep 60
+              
+              # Check for non-compliant resources
+              echo "Checking for non-compliant resources"
+              NON_COMPLIANT=$(az policy state list --resource-group ${{ parameters.resourceGroupName }} --query "[?complianceState=='NonCompliant'].count" -o tsv)
+              
+              if [ $NON_COMPLIANT -gt 0 ]; then
+                echo "Warning: $NON_COMPLIANT non-compliant resources found in resource group"
+                az policy state list --resource-group ${{ parameters.resourceGroupName }} --query "[?complianceState=='NonCompliant'].[resourceId,policyDefinitionName]" -o table
+                
+                # For production, we fail the pipeline if non-compliant resources are found
+                if [ "${{ parameters.environment }}" == "prod" ]; then
+                  echo "##vso[task.logissue type=error]Non-compliant resources found in production environment!"
+                  echo "##vso[task.complete result=Failed;]"
+                  exit 1
+                fi
+              else
+                echo "All resources are policy-compliant"
+              fi
+        
+        # Install Terraform
+        # This installs the specified version of Terraform
+        - task: TerraformInstaller@0
+          displayName: 'Install Terraform ${{ parameters.terraformVersion }}'
+          inputs:
+            terraformVersion: ${{ parameters.terraformVersion }}
+        
+        # Initialize Terraform
+        # This sets up the Terraform working directory and backend
+        - task: TerraformTaskV4@4
+          displayName: 'Terraform Init'
+          inputs:
+            provider: 'azurerm'
+            command: 'init'
+            workingDirectory: '$(System.ArtifactsDirectory)/terraform'
+            backendServiceArm: ${{ parameters.azureSubscription }}
+            backendAzureRmResourceGroupName: 'terraform-state-rg'
+            backendAzureRmStorageAccountName: 'tfstate$(uniqueString(${{ parameters.azureSubscription }}))'
+            backendAzureRmContainerName: 'tfstate'
+            backendAzureRmKey: 'financial-app-${{ parameters.environment }}.tfstate'
+        
+        # Validate Terraform configuration
+        # This checks for syntax errors and other issues
+        - task: TerraformTaskV4@4
+          displayName: 'Terraform Validate'
+          inputs:
+            provider: 'azurerm'
+            command: 'validate'
+            workingDirectory: '$(System.ArtifactsDirectory)/terraform'
+        
+        # Plan Terraform changes
+        # This shows what changes will be made without applying them
+        - task: TerraformTaskV4@4
+          displayName: 'Terraform Plan'
+          inputs:
+            provider: 'azurerm'
+            command: 'plan'
+            workingDirectory: '$(System.ArtifactsDirectory)/terraform'
+            environmentServiceNameAzureRM: ${{ parameters.azureSubscription }}
+            commandOptions: '-var="environment=${{ parameters.environment }}" -var="location=${{ parameters.location }}" -out=tfplan'
+        
+        # Apply Terraform changes
+        # This deploys the infrastructure changes
+        - task: TerraformTaskV4@4
+          displayName: 'Terraform Apply'
+          inputs:
+            provider: 'azurerm'
+            command: 'apply'
+            workingDirectory: '$(System.ArtifactsDirectory)/terraform'
+            environmentServiceNameAzureRM: ${{ parameters.azureSubscription }}
+            commandOptions: 'tfplan'
+        
+        # Deploy application
+        # This deploys the application code to the infrastructure
+        - task: AzureWebApp@1
+          displayName: 'Deploy Web App'
+          inputs:
+            azureSubscription: ${{ parameters.azureSubscription }}
+            appType: 'webApp'
+            appName: 'financial-app-${{ parameters.environment }}'
+            package: '$(System.ArtifactsDirectory)/drop/*.zip'
+            deploymentMethod: 'auto'
+        
+        # Post-deployment security scan
+        # This runs a security scan after deployment to verify security
+        - task: AzureCLI@2
+          displayName: 'Run Microsoft Defender Scan'
+          inputs:
+            azureSubscription: ${{ parameters.azureSubscription }}
+            scriptType: 'bash'
+            scriptLocation: 'inlineScript'
+            inlineScript: |
+              # Trigger Microsoft Defender vulnerability assessment scan
+              echo "Triggering Microsoft Defender vulnerability assessment"
+              az security assessment create \
+                --assessment-type 'va' \
+                --resource-group ${{ parameters.resourceGroupName }} \
+                --resource-name 'financial-app-${{ parameters.environment }}' \
+                --resource-type 'Microsoft.Web/sites'
+              
+              # Check if Microsoft Defender is enabled at the appropriate tier
+              echo "Checking Microsoft Defender status"
+              DEFENDER_STATUS=$(az security pricing show -n AppServices --query "pricingTier" -o tsv)
+              if [ "$DEFENDER_STATUS" != "Standard" ]; then
+                echo "Warning: Microsoft Defender for App Services is not enabled at Standard tier"
+                if [ "${{ parameters.environment }}" == "prod" ]; then
+                  # For production, we require Microsoft Defender to be enabled
+                  echo "##vso[task.logissue type=error]Microsoft Defender must be enabled for production deployments!"
+                  echo "##vso[task.complete result=Failed;]"
+                fi
+              else
+                echo "Microsoft Defender is properly configured"
+              fi

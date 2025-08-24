@@ -1,0 +1,250 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-08-01/managementGroupDeploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "policyLocation": {
+      "type": "string",
+      "defaultValue": "global",
+      "metadata": {
+        "description": "Location for the policy assignment"
+      }
+    }
+  },
+  "variables": {},
+  "resources": [
+    {
+      "type": "Microsoft.Authorization/policyDefinitions",
+      "name": "financial-app-https-only",
+      "apiVersion": "2021-06-01",
+      "properties": {
+        "displayName": "Financial App - Require HTTPS for Web Apps",
+        "description": "This policy ensures that all web applications in the financial application are configured to only allow HTTPS traffic",
+        "policyType": "Custom",
+        "mode": "All",
+        "metadata": {
+          "category": "Financial Services",
+          "version": "1.0.0"
+        },
+        "parameters": {},
+        "policyRule": {
+          "if": {
+            "allOf": [
+              {
+                "field": "type",
+                "equals": "Microsoft.Web/sites"
+              },
+              {
+                "field": "Microsoft.Web/sites/httpsOnly",
+                "notEquals": true
+              }
+            ]
+          },
+          "then": {
+            "effect": "deny"
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/policyDefinitions",
+      "name": "financial-app-tls-version",
+      "apiVersion": "2021-06-01",
+      "properties": {
+        "displayName": "Financial App - Require TLS 1.2 or higher",
+        "description": "This policy ensures that all web applications in the financial application are configured to use TLS 1.2 or higher",
+        "policyType": "Custom",
+        "mode": "All",
+        "metadata": {
+          "category": "Financial Services",
+          "version": "1.0.0"
+        },
+        "parameters": {},
+        "policyRule": {
+          "if": {
+            "allOf": [
+              {
+                "field": "type",
+                "equals": "Microsoft.Web/sites"
+              },
+              {
+                "field": "Microsoft.Web/sites/siteConfig.minTlsVersion",
+                "notEquals": "1.2"
+              }
+            ]
+          },
+          "then": {
+            "effect": "deny"
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/policyDefinitions",
+      "name": "financial-app-sql-tde",
+      "apiVersion": "2021-06-01",
+      "properties": {
+        "displayName": "Financial App - Require SQL TDE",
+        "description": "This policy ensures that all SQL databases in the financial application have Transparent Data Encryption enabled",
+        "policyType": "Custom",
+        "mode": "All",
+        "metadata": {
+          "category": "Financial Services",
+          "version": "1.0.0"
+        },
+        "parameters": {},
+        "policyRule": {
+          "if": {
+            "allOf": [
+              {
+                "field": "type",
+                "equals": "Microsoft.Sql/servers/databases"
+              },
+              {
+                "field": "name",
+                "notEquals": "master"
+              },
+              {
+                "field": "Microsoft.Sql/servers/databases/transparentDataEncryption.status",
+                "notEquals": "Enabled"
+              }
+            ]
+          },
+          "then": {
+            "effect": "deny"
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/policyDefinitions",
+      "name": "financial-app-key-vault-purge-protection",
+      "apiVersion": "2021-06-01",
+      "properties": {
+        "displayName": "Financial App - Require Key Vault Purge Protection",
+        "description": "This policy ensures that all Key Vaults in the financial application have purge protection enabled",
+        "policyType": "Custom",
+        "mode": "All",
+        "metadata": {
+          "category": "Financial Services",
+          "version": "1.0.0"
+        },
+        "parameters": {},
+        "policyRule": {
+          "if": {
+            "allOf": [
+              {
+                "field": "type",
+                "equals": "Microsoft.KeyVault/vaults"
+              },
+              {
+                "field": "Microsoft.KeyVault/vaults/enablePurgeProtection",
+                "notEquals": true
+              }
+            ]
+          },
+          "then": {
+            "effect": "deny"
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/policyDefinitions",
+      "name": "financial-app-storage-https",
+      "apiVersion": "2021-06-01",
+      "properties": {
+        "displayName": "Financial App - Require Storage HTTPS",
+        "description": "This policy ensures that all Storage Accounts in the financial application have HTTPS traffic only enabled",
+        "policyType": "Custom",
+        "mode": "All",
+        "metadata": {
+          "category": "Financial Services",
+          "version": "1.0.0"
+        },
+        "parameters": {},
+        "policyRule": {
+          "if": {
+            "allOf": [
+              {
+                "field": "type",
+                "equals": "Microsoft.Storage/storageAccounts"
+              },
+              {
+                "field": "Microsoft.Storage/storageAccounts/supportsHttpsTrafficOnly",
+                "notEquals": true
+              }
+            ]
+          },
+          "then": {
+            "effect": "deny"
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/policySetDefinitions",
+      "name": "financial-app-security-initiative",
+      "apiVersion": "2021-06-01",
+      "properties": {
+        "displayName": "Financial Application Security Initiative",
+        "description": "This initiative enforces security best practices for financial applications",
+        "metadata": {
+          "category": "Financial Services",
+          "version": "1.0.0"
+        },
+        "parameters": {},
+        "policyDefinitions": [
+          {
+            "policyDefinitionId": "[resourceId('Microsoft.Authorization/policyDefinitions', 'financial-app-https-only')]",
+            "policyDefinitionReferenceId": "financialAppHttpsOnly"
+          },
+          {
+            "policyDefinitionId": "[resourceId('Microsoft.Authorization/policyDefinitions', 'financial-app-tls-version')]",
+            "policyDefinitionReferenceId": "financialAppTlsVersion"
+          },
+          {
+            "policyDefinitionId": "[resourceId('Microsoft.Authorization/policyDefinitions', 'financial-app-sql-tde')]",
+            "policyDefinitionReferenceId": "financialAppSqlTde"
+          },
+          {
+            "policyDefinitionId": "[resourceId('Microsoft.Authorization/policyDefinitions', 'financial-app-key-vault-purge-protection')]",
+            "policyDefinitionReferenceId": "financialAppKeyVaultPurgeProtection"
+          },
+          {
+            "policyDefinitionId": "[resourceId('Microsoft.Authorization/policyDefinitions', 'financial-app-storage-https')]",
+            "policyDefinitionReferenceId": "financialAppStorageHttps"
+          },
+          {
+            "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/f9be5368-9bf8-4f20-b9c2-a0d0b678a3c5",
+            "policyDefinitionReferenceId": "financialAppSqlAuditing"
+          },
+          {
+            "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/feedbf84-6b99-488c-acc2-71c829aa5ffc",
+            "policyDefinitionReferenceId": "financialAppSqlVulnerabilityAssessment"
+          },
+          {
+            "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/2d21331d-a4c2-4def-a9ad-ee4e1e023beb",
+            "policyDefinitionReferenceId": "financialAppWebAppDiagnosticLogs"
+          },
+          {
+            "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/17k78e20-9358-41c9-923c-fb736d382a12",
+            "policyDefinitionReferenceId": "financialAppKeyVaultDiagnosticLogs"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/policyAssignments",
+      "name": "financial-app-security-assignment",
+      "apiVersion": "2021-06-01",
+      "location": "[parameters('policyLocation')]",
+      "properties": {
+        "displayName": "Financial Application Security Policy Assignment",
+        "description": "Assignment of the Financial Application Security Initiative",
+        "policyDefinitionId": "[resourceId('Microsoft.Authorization/policySetDefinitions', 'financial-app-security-initiative')]",
+        "enforcementMode": "Default"
+      }
+    }
+  ],
+  "outputs": {}
+}

@@ -1,0 +1,102 @@
+# =============================================================================
+# AZURE DEVOPS PIPELINE DEFINITION
+# =============================================================================
+# This is the main pipeline definition that orchestrates the entire CI/CD process
+# for our financial application with integrated DevSecOps practices.
+# =============================================================================
+
+# Define which branches trigger the pipeline
+trigger:
+  branches:
+    include:
+    - main           # Main branch for production releases
+    - release/*      # Release branches for staged deployments
+
+# Define global variables used throughout the pipeline
+variables:
+  vmImageName: 'ubuntu-latest'           # VM image to use for build agents
+  azureSubscription: 'AzureServiceConnection'  # Azure service connection name
+  resourceGroupName: 'financial-app-rg'  # Base name for resource groups
+  location: 'eastus'                     # Azure region for deployments
+  terraformVersion: '1.5.7'              # Terraform version to use
+
+# Define the pipeline stages
+stages:
+# Build Stage: Compile application and prepare artifacts
+- stage: Build
+  displayName: 'Build Stage'
+  jobs:
+  - template: templates/build.yml  # Use the build template for consistency
+    parameters:
+      vmImageName: $(vmImageName)
+
+# Security Scan Stage: Run security checks on code and dependencies
+- stage: SecurityScan
+  displayName: 'Security Scan'
+  dependsOn: Build  # Only run after successful build
+  jobs:
+  - template: templates/security-scan.yml  # Use the security scan template
+    parameters:
+      vmImageName: $(vmImageName)
+
+# Deploy to Dev Stage: First environment in the pipeline
+- stage: DeployDev
+  displayName: 'Deploy to Dev'
+  dependsOn: SecurityScan  # Only deploy after security checks pass
+  condition: succeeded()   # Only run if previous stage succeeded
+  variables:
+    environment: 'dev'     # Set environment-specific variable
+  jobs:
+  - template: templates/deploy.yml  # Use the deployment template
+    parameters:
+      vmImageName: $(vmImageName)
+      environment: $(environment)
+      azureSubscription: $(azureSubscription)
+      resourceGroupName: $(resourceGroupName)-$(environment)
+      location: $(location)
+      terraformVersion: $(terraformVersion)
+
+# Deploy to Test Stage: Second environment in the pipeline
+- stage: DeployTest
+  displayName: 'Deploy to Test'
+  dependsOn: DeployDev    # Only deploy after dev deployment succeeds
+  condition: succeeded()  # Only run if previous stage succeeded
+  variables:
+    environment: 'test'   # Set environment-specific variable
+  jobs:
+  - template: templates/deploy.yml  # Use the deployment template
+    parameters:
+      vmImageName: $(vmImageName)
+      environment: $(environment)
+      azureSubscription: $(azureSubscription)
+      resourceGroupName: $(resourceGroupName)-$(environment)
+      location: $(location)
+      terraformVersion: $(terraformVersion)
+
+# Deploy to Production Stage: Final environment with approval gate
+- stage: DeployProd
+  displayName: 'Deploy to Production'
+  dependsOn: DeployTest   # Only deploy after test deployment succeeds
+  condition: succeeded()  # Only run if previous stage succeeded
+  variables:
+    environment: 'prod'   # Set environment-specific variable
+  jobs:
+  # Approval Gate: Requires manual approval before proceeding
+  - deployment: ApprovalGate
+    displayName: 'Approval Gate'
+    environment: 'Production'  # This environment has approval policies
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - script: echo "Deployment approved"  # Simple script to indicate approval
+  
+  # Production Deployment: Only runs after approval
+  - template: templates/deploy.yml  # Use the deployment template
+    parameters:
+      vmImageName: $(vmImageName)
+      environment: $(environment)
+      azureSubscription: $(azureSubscription)
+      resourceGroupName: $(resourceGroupName)-$(environment)
+      location: $(location)
+      terraformVersion: $(terraformVersion)

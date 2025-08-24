@@ -1,0 +1,105 @@
+parameters:
+  vmImageName: 'ubuntu-latest'
+
+jobs:
+- job: SecurityScan
+  displayName: 'Security Scanning'
+  pool:
+    vmImage: ${{ parameters.vmImageName }}
+  
+  steps:
+  - task: DownloadBuildArtifacts@0
+    displayName: 'Download Build Artifacts'
+    inputs:
+      buildType: 'current'
+      downloadType: 'single'
+      artifactName: 'drop'
+      downloadPath: '$(System.ArtifactsDirectory)'
+  
+  # Dependency Check for vulnerabilities in dependencies
+  - task: dependency-check-build-task@5
+    displayName: 'Dependency Check'
+    inputs:
+      projectName: 'FinancialApp'
+      scanPath: '$(System.ArtifactsDirectory)/drop'
+      format: 'HTML,JSON'
+      failOnCVSS: '7'
+  
+  # Publish Dependency Check results
+  - task: PublishBuildArtifacts@1
+    displayName: 'Publish Dependency Check Report'
+    inputs:
+      PathtoPublish: '$(Common.TestResultsDirectory)/dependency-check'
+      ArtifactName: 'DependencyCheck'
+      publishLocation: 'Container'
+  
+  # OWASP ZAP Scanning
+  - task: Bash@3
+    displayName: 'Install OWASP ZAP'
+    inputs:
+      targetType: 'inline'
+      script: |
+        mkdir -p $(Agent.ToolsDirectory)/zap
+        wget -q https://github.com/zaproxy/zaproxy/releases/download/v2.12.0/ZAP_2.12.0_Linux.tar.gz -O zap.tar.gz
+        tar -xf zap.tar.gz -C $(Agent.ToolsDirectory)/zap --strip-components=1
+        chmod +x $(Agent.ToolsDirectory)/zap/zap.sh
+  
+  - task: Bash@3
+    displayName: 'Run OWASP ZAP Scan'
+    inputs:
+      targetType: 'inline'
+      script: |
+        # Start application for testing
+        dotnet $(System.ArtifactsDirectory)/drop/FinancialApp.dll &
+        APP_PID=$!
+        
+        # Wait for app to start
+        sleep 30
+        
+        # Run ZAP scan
+        $(Agent.ToolsDirectory)/zap/zap.sh -cmd -quickurl http://localhost:5000 -quickout $(Build.ArtifactStagingDirectory)/zap-report.html
+        
+        # Stop application
+        kill $APP_PID
+    continueOnError: true
+  
+  # Publish ZAP scan results
+  - task: PublishBuildArtifacts@1
+    displayName: 'Publish ZAP Scan Report'
+    inputs:
+      PathtoPublish: '$(Build.ArtifactStagingDirectory)/zap-report.html'
+      ArtifactName: 'ZAPScanReport'
+      publishLocation: 'Container'
+  
+  # Static Code Analysis with SonarCloud
+  - task: SonarCloudPrepare@1
+    displayName: 'Prepare SonarCloud Analysis'
+    inputs:
+      SonarCloud: 'SonarCloudConnection'
+      organization: '$(SonarCloudOrg)'
+      scannerMode: 'MSBuild'
+      projectKey: '$(SonarCloudProjectKey)'
+      projectName: 'Financial Application'
+      extraProperties: |
+        sonar.exclusions=**/obj/**,**/*.dll
+        sonar.cs.opencover.reportsPaths=$(Agent.TempDirectory)/**/coverage.opencover.xml
+  
+  - task: SonarCloudAnalyze@1
+    displayName: 'Run SonarCloud Analysis'
+  
+  - task: SonarCloudPublish@1
+    displayName: 'Publish SonarCloud Results'
+    inputs:
+      pollingTimeoutSec: '300'
+  
+  # Security policy check
+  - task: Bash@3
+    displayName: 'Check Security Policy Compliance'
+    inputs:
+      targetType: 'inline'
+      script: |
+        # Check if any high or critical vulnerabilities were found
+        if grep -q '"CVSS Score": [7-9]' $(Common.TestResultsDirectory)/dependency-check/dependency-check-report.json; then
+          echo "##vso[task.logissue type=error]High or Critical vulnerabilities found in dependencies!"
+          echo "##vso[task.complete result=Failed;]"
+        fi

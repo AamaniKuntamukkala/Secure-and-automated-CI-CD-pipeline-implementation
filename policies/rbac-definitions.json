@@ -1,0 +1,170 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-08-01/managementGroupDeploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "principalId": {
+      "type": "string",
+      "metadata": {
+        "description": "Principal ID of the user, group, or service principal to assign the role to"
+      }
+    },
+    "roleDefinitionId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Role definition ID to assign (leave empty to create custom roles)"
+      }
+    }
+  },
+  "variables": {
+    "roleGuid1": "[guid('financial-app-developer-role')]",
+    "roleGuid2": "[guid('financial-app-security-admin-role')]",
+    "roleGuid3": "[guid('financial-app-auditor-role')]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Authorization/roleDefinitions",
+      "apiVersion": "2018-01-01-preview",
+      "name": "[variables('roleGuid1')]",
+      "properties": {
+        "roleName": "Financial App Developer",
+        "description": "Custom role for financial application developers with limited permissions",
+        "type": "CustomRole",
+        "permissions": [
+          {
+            "actions": [
+              "Microsoft.Web/sites/read",
+              "Microsoft.Web/sites/config/read",
+              "Microsoft.Web/sites/slots/read",
+              "Microsoft.Web/sites/slots/config/read",
+              "Microsoft.Web/sites/metrics/read",
+              "Microsoft.Web/sites/slots/metrics/read",
+              "Microsoft.Web/sites/deployments/read",
+              "Microsoft.Web/sites/slots/deployments/read",
+              "Microsoft.Insights/components/read",
+              "Microsoft.Insights/metrics/read",
+              "Microsoft.Insights/metricDefinitions/read",
+              "Microsoft.Insights/diagnosticSettings/read",
+              "Microsoft.KeyVault/vaults/secrets/read"
+            ],
+            "notActions": [],
+            "dataActions": [
+              "Microsoft.KeyVault/vaults/secrets/getSecret/action"
+            ],
+            "notDataActions": []
+          }
+        ],
+        "assignableScopes": [
+          "[subscription().id]"
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleDefinitions",
+      "apiVersion": "2018-01-01-preview",
+      "name": "[variables('roleGuid2')]",
+      "properties": {
+        "roleName": "Financial App Security Admin",
+        "description": "Custom role for financial application security administrators",
+        "type": "CustomRole",
+        "permissions": [
+          {
+            "actions": [
+              "Microsoft.Security/*/read",
+              "Microsoft.Security/policies/write",
+              "Microsoft.Security/securitySolutions/write",
+              "Microsoft.Security/assessments/write",
+              "Microsoft.Network/networkSecurityGroups/read",
+              "Microsoft.Network/networkSecurityGroups/write",
+              "Microsoft.KeyVault/vaults/read",
+              "Microsoft.KeyVault/vaults/accessPolicies/write",
+              "Microsoft.Sql/servers/securityAlertPolicies/read",
+              "Microsoft.Sql/servers/securityAlertPolicies/write",
+              "Microsoft.Sql/servers/vulnerabilityAssessments/read",
+              "Microsoft.Sql/servers/vulnerabilityAssessments/write",
+              "Microsoft.Sql/servers/auditingSettings/read",
+              "Microsoft.Sql/servers/auditingSettings/write",
+              "Microsoft.Web/sites/config/list/action",
+              "Microsoft.Web/sites/config/write",
+              "Microsoft.Authorization/policyDefinitions/read",
+              "Microsoft.Authorization/policyAssignments/read",
+              "Microsoft.Authorization/policyAssignments/write"
+            ],
+            "notActions": [],
+            "dataActions": [
+              "Microsoft.KeyVault/vaults/secrets/getSecret/action",
+              "Microsoft.KeyVault/vaults/secrets/setSecret/action"
+            ],
+            "notDataActions": []
+          }
+        ],
+        "assignableScopes": [
+          "[subscription().id]"
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleDefinitions",
+      "apiVersion": "2018-01-01-preview",
+      "name": "[variables('roleGuid3')]",
+      "properties": {
+        "roleName": "Financial App Auditor",
+        "description": "Custom role for financial application auditors with read-only access to compliance and security settings",
+        "type": "CustomRole",
+        "permissions": [
+          {
+            "actions": [
+              "*/read",
+              "Microsoft.Security/*/read",
+              "Microsoft.PolicyInsights/*/read",
+              "Microsoft.Authorization/policyDefinitions/read",
+              "Microsoft.Authorization/policyAssignments/read",
+              "Microsoft.Authorization/roleDefinitions/read",
+              "Microsoft.Authorization/roleAssignments/read",
+              "Microsoft.Insights/alertRules/read",
+              "Microsoft.Insights/diagnosticSettings/read",
+              "Microsoft.Insights/logprofiles/read",
+              "Microsoft.Insights/activityLogAlerts/read",
+              "Microsoft.Sql/servers/auditingSettings/read",
+              "Microsoft.Sql/servers/vulnerabilityAssessments/read",
+              "Microsoft.KeyVault/vaults/read"
+            ],
+            "notActions": [],
+            "dataActions": [],
+            "notDataActions": [
+              "Microsoft.KeyVault/vaults/secrets/read"
+            ]
+          }
+        ],
+        "assignableScopes": [
+          "[subscription().id]"
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2020-04-01-preview",
+      "name": "[guid(resourceGroup().id, parameters('principalId'), parameters('roleDefinitionId'))]",
+      "condition": "[not(empty(parameters('roleDefinitionId')))]",
+      "properties": {
+        "roleDefinitionId": "[parameters('roleDefinitionId')]",
+        "principalId": "[parameters('principalId')]",
+        "principalType": "ServicePrincipal"
+      }
+    }
+  ],
+  "outputs": {
+    "developerRoleId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Authorization/roleDefinitions', variables('roleGuid1'))]"
+    },
+    "securityAdminRoleId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Authorization/roleDefinitions', variables('roleGuid2'))]"
+    },
+    "auditorRoleId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Authorization/roleDefinitions', variables('roleGuid3'))]"
+    }
+  }
+}
